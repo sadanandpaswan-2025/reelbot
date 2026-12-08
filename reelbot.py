@@ -313,7 +313,7 @@ def make_reel(script, no_tts=False, no_bg=False):
 # ---------------------------------------------------------------- Instagram
 
 def ig_base():
-    ver = env("IG_API_VERSION", "v25.0")
+    ver = env("IG_API_VERSION", "v27.0")
     if env("IG_LOGIN", "instagram") == "facebook":
         return f"https://graph.facebook.com/{ver}"
     return f"https://graph.instagram.com/{ver}"
@@ -350,7 +350,7 @@ def post_to_instagram(video, caption, script_id):
             "media_type": "REELS", "upload_type": "resumable", "caption": caption,
             "share_to_feed": "true", "access_token": token})
         cid = c["id"]
-        ver = env("IG_API_VERSION", "v25.0")
+        ver = env("IG_API_VERSION", "v27.0")
         size = video.stat().st_size
         with open(video, "rb") as f:
             ig_call("POST", f"https://rupload.facebook.com/ig-api-upload/{ver}/{cid}",
@@ -378,6 +378,29 @@ def post_to_instagram(video, caption, script_id):
     pub = ig_call("POST", f"{base}/{ig_id}/media_publish", data={"creation_id": cid, "access_token": token})
     log("PUBLISHED media id:", pub.get("id"))
     return pub.get("id")
+
+
+def post_to_facebook_page(video, caption):
+    """Publish the reel to a Facebook Page (needs FB_PAGE_ID and a Page token)."""
+    page_id = env("FB_PAGE_ID")
+    token = env("FB_PAGE_TOKEN") or env("IG_ACCESS_TOKEN")
+    if not page_id or not token:
+        log("Facebook Page not configured, skipping")
+        return None
+    ver = env("IG_API_VERSION", "v27.0")
+    base = f"https://graph.facebook.com/{ver}"
+    start = ig_call("POST", f"{base}/{page_id}/video_reels",
+                    data={"upload_phase": "start", "access_token": token})
+    vid = start["video_id"]
+    size = video.stat().st_size
+    with open(video, "rb") as f:
+        ig_call("POST", f"https://rupload.facebook.com/video-upload/{ver}/{vid}",
+                headers={"Authorization": f"OAuth {token}", "offset": "0", "file_size": str(size)}, data=f)
+    ig_call("POST", f"{base}/{page_id}/video_reels", data={
+        "upload_phase": "finish", "video_id": vid, "video_state": "PUBLISHED",
+        "description": caption, "access_token": token})
+    log("Facebook reel published, video id:", vid)
+    return vid
 
 
 def refresh_instagram_token():
@@ -410,7 +433,21 @@ def main():
     video, caption = make_reel(script, a.no_tts, a.no_bg)
     if a.mode == "preview":
         return
-    post_to_instagram(video, caption, script["id"])
+    posted_any = False
+    if env("IG_USER_ID"):
+        try:
+            post_to_instagram(video, caption, script["id"])
+            posted_any = True
+        except Exception as e:
+            log("Instagram failed:", e)
+    if env("FB_PAGE_ID"):
+        try:
+            post_to_facebook_page(video, caption)
+            posted_any = True
+        except Exception as e:
+            log("Facebook failed:", e)
+    if not posted_any:
+        raise RuntimeError("Nothing was posted (see errors above)")
     state = load_state()
     state["posted"].append(script["id"])
     save_state(state)
