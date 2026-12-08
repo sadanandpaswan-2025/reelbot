@@ -421,6 +421,25 @@ def refresh_instagram_token():
 
 # ---------------------------------------------------------------- main
 
+def resolve_page_token():
+    """With Facebook login, turn the long-lived user token into a Page token (used for IG + FB)."""
+    if env("IG_LOGIN", "instagram") != "facebook" or not env("FB_PAGE_ID") or env("FB_PAGE_TOKEN"):
+        return
+    user_token = env("IG_ACCESS_TOKEN")
+    if not user_token:
+        return
+    ver = env("IG_API_VERSION", "v27.0")
+    try:
+        r = ig_call("GET", f"https://graph.facebook.com/{ver}/{env('FB_PAGE_ID')}",
+                    params={"fields": "access_token", "access_token": user_token})
+        if r.get("access_token"):
+            os.environ["FB_PAGE_TOKEN"] = r["access_token"]
+            os.environ["IG_ACCESS_TOKEN"] = r["access_token"]
+            log("using Page token")
+    except Exception as e:
+        log("could not get Page token, using token as given:", e)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("mode", choices=["preview", "run"])
@@ -433,6 +452,7 @@ def main():
     video, caption = make_reel(script, a.no_tts, a.no_bg)
     if a.mode == "preview":
         return
+    resolve_page_token()
     posted_any = False
     if env("IG_USER_ID"):
         try:
