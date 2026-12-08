@@ -1,0 +1,425 @@
+#!/usr/bin/env python3
+"""ReelBot: Hindi motivation reels -> Instagram, on autopilot.
+
+Usage:
+  python reelbot.py preview            # make the next reel only (out/reel.mp4), no posting
+  python reelbot.py run                # make + post the next reel, then mark it as posted
+  python reelbot.py preview --id 7     # make a specific script
+  python reelbot.py preview --no-tts   # silent test reel (no internet voice needed)
+
+Settings come from environment variables (GitHub Secrets / Variables). See README.md.
+"""
+import argparse
+import asyncio
+import json
+import os
+import random
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import requests
+
+ROOT = Path(__file__).resolve().parent
+OUT = ROOT / "out"
+FONTS = ROOT / "fonts" if (ROOT / "fonts").is_dir() else ROOT
+MUSIC = ROOT / "music"
+SCRIPTS = ROOT / "scripts.json"
+STATE = ROOT / "posted.json"
+
+W, H, FPS = 1080, 1920, 30
+FONT_NAME = "Noto Sans Devanagari ExtraBold"
+
+
+def env(name, default=None):
+    v = os.environ.get(name, "").strip()
+    return v if v else default
+
+
+def log(*a):
+    print("[reelbot]", *a, flush=True)
+
+
+def sh(cmd):
+    log(" ".join(str(c) for c in cmd[:6]), "...")
+    subprocess.run(cmd, check=True)
+
+
+def duration_of(path):
+    out = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
+        capture_output=True, text=True, check=True).stdout.strip()
+    return float(out)
+
+
+# ---------------------------------------------------------------- scripts / state
+
+def load_state():
+    if STATE.exists():
+        return json.loads(STATE.read_text(encoding="utf-8"))
+    return {"posted": []}
+
+
+def save_state(state):
+    STATE.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def generate_script_with_claude(existing):
+    """Optional: write a fresh script with the Claude API when the list runs out."""
+    key = env("ANTHROPIC_API_KEY")
+    if not key:
+        return None
+    recent = "\n".join(s["text"] for s in existing[-10:])
+    prompt = (
+        "Write ONE new Hindi (Devanagari) motivational Instagram reel voiceover, 45-60 words, "
+        "spoken style, strong first line as a hook, no emojis, no hashtags. It must not repeat these:\n"
+        f"{recent}\n\n"
+        'Reply with JSON only: {"text": "...", "keywords": ["2-3 word english stock video search", "another"], '
+        '"caption": "one short Hinglish line in Roman script"}'
+    )
+    r = requests.post(
+        "https://api.anthropic.com/v1/messages",
+        headers={"x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json"},
+        json={"model": env("CLAUDE_MODEL", "claude-haiku-5-5"), "max_tokens": 600,
+              "messages": [{"role": "user", "content": prompt}]},
+        timeout=60)
+    r.raise_for_status()
+    raw = r.json()["content"][0]["text"]
+    data = json.loads(raw[raw.find("{"): raw.rfind("}") + 1])
+    data["id"] = max(s["id"] for s in existing) + 1
+    return data
+
+
+def pick_script(script_id=None):
+    scripts = json.loads(SCRIPTS.read_text(encoding="utf-8"))
+    if script_id is not None:
+        return next(s for s in scripts if s["id"] == script_id)
+    posted = set(load_state()["posted"])
+    for s in scripts:
+        if s["id"] not in posted:
+            return s
+    new = generate_script_with_claude(scripts)
+    if new:
+        scripts.append(new)
+        SCRIPTS.write_text(json.dumps(scripts, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        log("generated new script", new["id"])
+        return new
+    log("All scripts posted; starting again from the top (add more to scripts.json).")
+    save_state({"posted": []})
+    return scripts[0]
+
+
+# ---------------------------------------------------------------- voice + caption timing
+
+async def _tts(text, mp3_path):
+    import edge_tts
+    comm = edge_tts.Communicate(
+        text, env("VOICE", "hi-IN-MadhurNeural"),
+        rate=env("VOICE_RATE", "+8%"), pitch=env("VOICE_PITCH", "-2Hz"), boundary="WordBoundary")
+    words = []
+    with open(mp3_path, "wb") as f:
+        async for chunk in comm.stream():
+            if chunk["type"] == "audio":
+                f.write(chunk["data"])
+            elif chunk["type"] == "WordBoundary":
+                start = chunk["offset"] / 1e7
+                words.append({"w": chunk["text"], "start": start, "end": start + chunk["duration"] / 1e7})
+    return words
+
+
+def make_voice(text, no_tts=False):
+    mp3 = OUT / "voice.mp3"
+    if no_tts:
+        dur = max(8.0, len(text) / 14.0)
+        sh(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo",
+            "-t", f"{dur:.2f}", str(mp3)])
+        return mp3, []
+    for attempt in range(3):
+        try:
+            words = asyncio.run(_tts(text, mp3))
+            return mp3, words
+        except Exception as e:  # network hiccups
+            log("TTS failed, retrying:", e)
+            time.sleep(5)
+    raise RuntimeError("Voice generation failed 3 times")
+
+
+def caption_chunks(text, words, total):
+    """Group words into 1-3 word chunks with start/end times."""
+    tokens = text.split()
+    if not words:  # spread evenly by length
+        weights = [len(t) + 2 for t in tokens]
+        scale = (total - 0.4) / sum(weights)
+        t, words = 0.2, []
+        for tok, wt in zip(tokens, weights):
+            words.append({"w": tok, "start": t, "end": t + wt * scale})
+            t += wt * scale
+    else:  # re-attach punctuation from the script text to the spoken words
+        it = iter(tokens)
+        for w in words:
+            for tok in it:
+                if w["w"] in tok or tok.strip("।,?!.") in w["w"]:
+                    w["w"] = tok
+                    break
+    chunks, cur = [], []
+    for w in words:
+        cur.append(w)
+        ends_clause = w["w"][-1:] in "।,?!."
+        if len(cur) >= 3 or ends_clause or len(" ".join(x["w"] for x in cur)) > 16:
+            chunks.append(cur)
+            cur = []
+    if cur:
+        chunks.append(cur)
+    out = []
+    for i, c in enumerate(chunks):
+        start = c[0]["start"]
+        end = chunks[i + 1][0]["start"] if i + 1 < len(chunks) else total
+        out.append((start, end, " ".join(x["w"] for x in c).strip("।,")))
+    return out
+
+
+def ass_time(t):
+    t = max(0.0, t)
+    h, rem = divmod(t, 3600)
+    m, s = divmod(rem, 60)
+    return f"{int(h)}:{int(m):02d}:{s:05.2f}"
+
+
+def write_ass(chunks, path, handle=None):
+    accent = env("ACCENT_COLOR", "&H0033D4FF")  # ASS colour is &HAABBGGRR -> warm yellow
+    lines = [
+        "[Script Info]", "ScriptType: v4.00+", f"PlayResX: {W}", f"PlayResY: {H}", "WrapStyle: 0", "",
+        "[V4+ Styles]",
+        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, "
+        "Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, "
+        "Alignment, MarginL, MarginR, MarginV, Encoding",
+        f"Style: Cap,{FONT_NAME},132,&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,7,3,5,80,80,0,1",
+        f"Style: Hi,{FONT_NAME},132,{accent},&H00FFFFFF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,7,3,5,80,80,0,1",
+        f"Style: Handle,{FONT_NAME},44,&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,3,0,2,40,40,170,1",
+        "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+    ]
+    pop = r"{\fscx82\fscy82\t(0,90,\fscx100\fscy100)}"
+    for i, (s, e, txt) in enumerate(chunks):
+        style = "Hi" if i % 4 == 0 else "Cap"
+        lines.append(f"Dialogue: 0,{ass_time(s)},{ass_time(e)},{style},,0,0,0,,{pop}{txt}")
+    if handle:
+        lines.append(f"Dialogue: 0,{ass_time(0)},{ass_time(chunks[-1][1] + 5)},Handle,,0,0,0,,{handle}")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+# ---------------------------------------------------------------- background video
+
+def pexels_clips(keywords, need):
+    key = env("PEXELS_API_KEY")
+    if not key:
+        return []
+    files, seen = [], set()
+    for q in keywords + ["motivation", "sunrise"]:
+        try:
+            r = requests.get("https://api.pexels.com/videos/search",
+                             params={"query": q, "orientation": "portrait", "size": "medium", "per_page": 12},
+                             headers={"Authorization": key}, timeout=30)
+            r.raise_for_status()
+        except Exception as e:
+            log("pexels search failed:", e)
+            continue
+        vids = [v for v in r.json().get("videos", []) if v["id"] not in seen and v.get("duration", 0) >= 5]
+        random.shuffle(vids)
+        for v in vids[:2]:
+            best = [f for f in v["video_files"] if f.get("height") and f["height"] >= f.get("width", 0)
+                    and f["height"] >= 1280 and f.get("file_type") == "video/mp4"]
+            if not best:
+                continue
+            best.sort(key=lambda f: abs(f["height"] - 1920))
+            seen.add(v["id"])
+            dest = OUT / f"bg_{len(files)}.mp4"
+            with requests.get(best[0]["link"], stream=True, timeout=120) as d:
+                d.raise_for_status()
+                with open(dest, "wb") as f:
+                    shutil.copyfileobj(d.raw, f)
+            files.append(dest)
+            if len(files) >= need:
+                return files
+    return files
+
+
+def build_video(script, voice, ass_path, no_bg=False):
+    total = duration_of(voice) + 0.8
+    n = max(2, min(4, int(total // 7)))
+    clips = [] if no_bg else pexels_clips(script.get("keywords", []), n)
+    final = OUT / "reel.mp4"
+
+    inputs, filters = [], []
+    if clips:
+        seg = total / len(clips)
+        for i, c in enumerate(clips):
+            inputs += ["-stream_loop", "-1", "-t", f"{seg:.3f}", "-i", str(c)]
+            filters.append(f"[{i}:v]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
+                           f"setsar=1,fps={FPS},format=yuv420p[v{i}]")
+        filters.append("".join(f"[v{i}]" for i in range(len(clips))) + f"concat=n={len(clips)}:v=1:a=0[bg]")
+        vin = len(clips)
+    else:  # text + animated gradient background
+        c1, c2 = random.choice([("0x1d2b64", "0x5b2a86"), ("0x8e2de2", "0x2b1055"),
+                                ("0x0f3443", "0x1d7a6b"), ("0x7a1f3d", "0x2c1a5a"), ("0x23395d", "0x0f6c8c")])
+        inputs += ["-f", "lavfi", "-t", f"{total:.3f}", "-i",
+                   f"gradients=s={W}x{H}:r={FPS}:c0={c1}:c1={c2}:speed=0.008:type=linear"]
+        filters.append("[0:v]format=yuv420p[bg]")
+        vin = 1
+
+    inputs += ["-i", str(voice)]
+    vi = vin
+    music = sorted(MUSIC.glob("*.mp3")) if MUSIC.exists() else []
+    if music:
+        inputs += ["-stream_loop", "-1", "-i", str(random.choice(music))]
+        filters.append(f"[{vi + 1}:a]volume={env('MUSIC_VOLUME', '0.12')},atrim=0:{total:.3f}[m];"
+                       f"[{vi}:a]apad=whole_dur={total:.3f}[vo];[vo][m]amix=inputs=2:duration=first:normalize=0,"
+                       f"aresample=48000[a]")
+    else:
+        filters.append(f"[{vi}:a]apad=whole_dur={total:.3f},aresample=48000[a]")
+
+    sub = str(ass_path).replace(":", r"\:")
+    fonts = str(FONTS).replace(":", r"\:")
+    look = "eq=brightness=-0.12:saturation=0.9,vignette=PI/5," if clips else ""
+    filters.append(f"[bg]{look}"
+                   f"ass={sub}:fontsdir={fonts}:shaping=complex[v]")
+
+    sh(["ffmpeg", "-y", "-loglevel", "error", *inputs, "-filter_complex", ";".join(filters),
+        "-map", "[v]", "-map", "[a]", "-t", f"{total:.3f}",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-profile:v", "high", "-pix_fmt", "yuv420p",
+        "-r", str(FPS), "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-movflags", "+faststart", str(final)])
+    return final
+
+
+def make_reel(script, no_tts=False, no_bg=False):
+    OUT.mkdir(exist_ok=True)
+    for old in OUT.glob("bg_*.mp4"):
+        old.unlink()
+    log(f"script #{script['id']}")
+    voice, words = make_voice(script["text"], no_tts)
+    total = duration_of(voice)
+    chunks = caption_chunks(script["text"], words, total)
+    ass = OUT / "captions.ass"
+    write_ass(chunks, ass, env("HANDLE"))
+    video = build_video(script, voice, ass, no_bg)
+    tags = env("HASHTAGS", "#motivation #hindimotivation #motivationalquotes #success #mindset")
+    caption = f"{script.get('caption', '')}\n\n{tags}".strip()
+    (OUT / "caption.txt").write_text(caption, encoding="utf-8")
+    log(f"done: {video} ({duration_of(video):.1f}s)")
+    return video, caption
+
+
+# ---------------------------------------------------------------- Instagram
+
+def ig_base():
+    ver = env("IG_API_VERSION", "v25.0")
+    if env("IG_LOGIN", "instagram") == "facebook":
+        return f"https://graph.facebook.com/{ver}"
+    return f"https://graph.instagram.com/{ver}"
+
+
+def ig_call(method, url, **kw):
+    r = requests.request(method, url, timeout=120, **kw)
+    if r.status_code >= 400:
+        raise RuntimeError(f"Instagram API error {r.status_code}: {r.text[:500]}")
+    return r.json()
+
+
+def host_video_on_github(video, script_id):
+    """Upload the reel to a GitHub Release so Instagram can fetch it by URL."""
+    repo = env("GITHUB_REPOSITORY")
+    if not repo:
+        raise RuntimeError("No public video URL: run inside GitHub Actions, or set IG_LOGIN=facebook")
+    name = f"reel-{script_id}-{int(time.time())}.mp4"
+    dest = OUT / name
+    shutil.copy(video, dest)
+    if subprocess.run(["gh", "release", "view", "reels"], capture_output=True).returncode != 0:
+        sh(["gh", "release", "create", "reels", "--title", "Reels", "--notes", "Auto-uploaded reels"])
+    sh(["gh", "release", "upload", "reels", str(dest), "--clobber"])
+    return f"https://github.com/{repo}/releases/download/reels/{name}"
+
+
+def post_to_instagram(video, caption, script_id):
+    ig_id, token = env("IG_USER_ID"), env("IG_ACCESS_TOKEN")
+    if not ig_id or not token:
+        raise RuntimeError("Set IG_USER_ID and IG_ACCESS_TOKEN")
+    base = ig_base()
+    if env("IG_LOGIN", "instagram") == "facebook":
+        c = ig_call("POST", f"{base}/{ig_id}/media", data={
+            "media_type": "REELS", "upload_type": "resumable", "caption": caption,
+            "share_to_feed": "true", "access_token": token})
+        cid = c["id"]
+        ver = env("IG_API_VERSION", "v25.0")
+        size = video.stat().st_size
+        with open(video, "rb") as f:
+            ig_call("POST", f"https://rupload.facebook.com/ig-api-upload/{ver}/{cid}",
+                    headers={"Authorization": f"OAuth {token}", "offset": "0", "file_size": str(size)},
+                    data=f)
+    else:
+        url = host_video_on_github(video, script_id)
+        log("video url:", url)
+        c = ig_call("POST", f"{base}/{ig_id}/media", data={
+            "media_type": "REELS", "video_url": url, "caption": caption,
+            "share_to_feed": "true", "access_token": token})
+        cid = c["id"]
+    log("container", cid, "processing...")
+    for _ in range(40):  # up to ~10 minutes
+        time.sleep(15)
+        st = ig_call("GET", f"{base}/{cid}", params={"fields": "status_code,status", "access_token": token})
+        code = st.get("status_code")
+        log("status:", code)
+        if code == "FINISHED":
+            break
+        if code in ("ERROR", "EXPIRED"):
+            raise RuntimeError(f"Instagram could not process the video: {st}")
+    else:
+        raise RuntimeError("Instagram took too long to process the video")
+    pub = ig_call("POST", f"{base}/{ig_id}/media_publish", data={"creation_id": cid, "access_token": token})
+    log("PUBLISHED media id:", pub.get("id"))
+    return pub.get("id")
+
+
+def refresh_instagram_token():
+    """Instagram-login tokens last 60 days; refreshing gives a fresh 60 days."""
+    token = env("IG_ACCESS_TOKEN")
+    if not token or env("IG_LOGIN", "instagram") == "facebook":
+        return
+    try:
+        r = requests.get("https://graph.instagram.com/refresh_access_token",
+                         params={"grant_type": "ig_refresh_token", "access_token": token}, timeout=30)
+        new = r.json().get("access_token")
+        if new:
+            (OUT / ".new_token").write_text(new)
+            log("token refreshed (valid ~60 more days)")
+    except Exception as e:
+        log("token refresh skipped:", e)
+
+
+# ---------------------------------------------------------------- main
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("mode", choices=["preview", "run"])
+    ap.add_argument("--id", type=int)
+    ap.add_argument("--no-tts", action="store_true")
+    ap.add_argument("--no-bg", action="store_true", help="text + gradient only, no stock video")
+    a = ap.parse_args()
+
+    script = pick_script(a.id)
+    video, caption = make_reel(script, a.no_tts, a.no_bg)
+    if a.mode == "preview":
+        return
+    post_to_instagram(video, caption, script["id"])
+    state = load_state()
+    state["posted"].append(script["id"])
+    save_state(state)
+    refresh_instagram_token()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as e:
+        log("ERROR:", e)
+        sys.exit(1)

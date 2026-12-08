@@ -1,0 +1,67 @@
+name: Daily reel
+
+on:
+  schedule:
+    - cron: "7 13 * * *"   # roz 6:37 PM IST (UTC time me likha hai)
+  workflow_dispatch:        # Actions tab se "Run workflow" dabakar turant chalao
+
+permissions:
+  contents: write
+
+concurrency: reel
+
+jobs:
+  reel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install tools
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
+          pip install -r requirements.txt
+
+      - name: Make and post reel
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IG_USER_ID: ${{ secrets.IG_USER_ID }}
+          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          IG_LOGIN: ${{ vars.IG_LOGIN }}
+          HANDLE: ${{ vars.HANDLE }}
+          HASHTAGS: ${{ vars.HASHTAGS }}
+          VOICE: ${{ vars.VOICE }}
+        run: python reelbot.py run
+
+      - name: Save progress
+        run: |
+          git config user.name "reelbot"
+          git config user.email "reelbot@users.noreply.github.com"
+          git add posted.json scripts.json
+          git diff --cached --quiet || git commit -m "Posted reel" && git push
+
+      - name: Keep Instagram token fresh
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+        run: |
+          if [ -s out/.new_token ] && [ -n "$GH_TOKEN" ]; then
+            gh secret set IG_ACCESS_TOKEN < out/.new_token && echo "token updated"
+          fi
+          rm -f out/.new_token
+
+      - name: Keep reel as download
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reel
+          path: |
+            out/reel.mp4
+            out/caption.txt
+          retention-days: 7

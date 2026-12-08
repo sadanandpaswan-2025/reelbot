@@ -1,0 +1,182 @@
+[
+  {
+    "id": 1,
+    "text": "लोग क्या कहेंगे? यही सोचकर तुमने कितने सपने अधूरे छोड़ दिए। सच ये है कि लोग कुछ दिन बात करेंगे, फिर भूल जाएंगे। लेकिन अगर तुमने कोशिश नहीं की, तो वो पछतावा तुम्हें कभी नहीं भूलेगा। इसलिए आज से अपनी ज़िंदगी अपने हिसाब से जियो।",
+    "keywords": ["city walking alone", "sunrise mountain"],
+    "caption": "Log kuch din baat karenge, phir bhool jayenge. Pachhtava nahi bhoolega."
+  },
+  {
+    "id": 2,
+    "text": "रोज़ सिर्फ एक प्रतिशत बेहतर बनो। सुनने में छोटा लगता है, लेकिन एक साल में तुम सैंतीस गुना बेहतर हो जाओगे। बड़ी जीत एक दिन में नहीं आती, वो रोज़ की छोटी आदतों से बनती है। आज का एक छोटा कदम, कल की बड़ी कामयाबी है।",
+    "keywords": ["running stairs", "person writing notebook"],
+    "caption": "Roz sirf 1% behtar. Bas itna kaafi hai."
+  },
+  {
+    "id": 3,
+    "text": "जिस दिन तुम्हें सबसे ज़्यादा हार मानने का मन करे, उस दिन याद रखना कि तुमने शुरुआत क्यों की थी। मंज़िल अक्सर उसी मोड़ के बाद मिलती है, जहाँ ज़्यादातर लोग रुक जाते हैं। बस थोड़ा और चलो।",
+    "keywords": ["hiking trail", "road journey"],
+    "caption": "Yaad rakho tumne shuru kyun kiya tha."
+  },
+  {
+    "id": 4,
+    "text": "मोटिवेशन आता है और चला जाता है। जो हमेशा साथ रहता है, वो है डिसिप्लिन। जब मन ना करे, तब भी काम करना, यही असली ताकत है। कामयाब लोग इसलिए नहीं जीतते कि उनका रोज़ मन करता है, बल्कि इसलिए कि वो रोज़ आते हैं।",
+    "keywords": ["gym training early morning", "alarm clock morning"],
+    "caption": "Motivation aata jaata hai. Discipline saath rehta hai."
+  },
+  {
+    "id": 5,
+    "text": "तुम्हारी तुलना किसी और से नहीं, सिर्फ कल वाले तुमसे होनी चाहिए। किसी का पहला अध्याय, किसी के बीसवें अध्याय से कभी मत मिलाओ। हर किसी का समय अलग है। अपनी रेस खुद दौड़ो।",
+    "keywords": ["runner track", "mirror reflection"],
+    "caption": "Apni race khud daudo."
+  },
+  {
+    "id": 6,
+    "text": "अगर रास्ता आसान लग रहा है, तो शायद वो तुम्हें कहीं ले नहीं जा रहा। मुश्किलें इस बात का सबूत हैं कि तुम आगे बढ़ रहे हो। पहाड़ पर चढ़ते वक्त सांस फूलती ही है। रुको मत।",
+    "keywords": ["mountain climbing", "storm clouds"],
+    "caption": "Mushkil hai, matlab tum aage badh rahe ho."
+  },
+  {
+    "id": 7,
+    "text": "सुबह जल्दी उठने वाले सिर्फ समय नहीं बचाते, वो अपने दिन पर कंट्रोल ले लेते हैं। जब दुनिया सो रही होती है, तब तुम अपने सपनों पर काम कर सकते हो। कल से अलार्म को एक घंटा पहले लगाकर देखो।",
+    "keywords": ["sunrise city", "morning coffee window"],
+    "caption": "Kal alarm 1 ghanta pehle lagao. Fark khud dekhoge."
+  },
+  {
+    "id": 8,
+    "text": "असफलता तुम्हारा अंत नहीं है, ये तुम्हारी ट्रेनिंग है। हर बार गिरकर तुम कुछ नया सीखते हो। जो कभी नहीं गिरा, उसने कभी कुछ बड़ा करने की कोशिश ही नहीं की। गिरो, उठो, और फिर से चलो।",
+    "keywords": ["boxing training", "skateboarder fall"],
+    "caption": "Failure training hai, the end nahi."
+  },
+  {
+    "id": 9,
+    "text": "तुम्हारे आसपास के पाँच लोग तय करते हैं कि तुम कैसे बनोगे। अगर सब शिकायत करते हैं, तो तुम भी करोगे। अगर सब मेहनत करते हैं, तो तुम भी करोगे। अपनी संगत सोच समझकर चुनो।",
+    "keywords": ["friends walking together", "team working office"],
+    "caption": "Sangat badlo, zindagi badal jayegi."
+  },
+  {
+    "id": 10,
+    "text": "फोन में घंटों स्क्रॉल करने से किसी की ज़िंदगी नहीं बदली। वही समय अगर तुम कोई नई स्किल सीखने में लगाओ, तो एक साल बाद तुम खुद को पहचान नहीं पाओगे। आज से रोज़ सिर्फ तीस मिनट खुद पर लगाओ।",
+    "keywords": ["reading book", "laptop studying night"],
+    "caption": "Scroll kam, seekhna zyada. Roz 30 minute."
+  },
+  {
+    "id": 11,
+    "text": "शेर अकेला चलता है, भेड़ें झुंड में। अगर तुम्हारे सपने बड़े हैं, तो कुछ समय के लिए अकेला चलना पड़ेगा। अकेलेपन से डरो मत, यही वो समय है जब तुम सबसे ज़्यादा बढ़ते हो।",
+    "keywords": ["lion walking", "person alone desert"],
+    "caption": "Bade sapne, thoda akela safar."
+  },
+  {
+    "id": 12,
+    "text": "किसी को कुछ साबित करने के लिए मत जियो। जो तुम्हें समझते हैं, उन्हें सफाई की ज़रूरत नहीं। और जो नहीं समझते, वो सफाई के बाद भी नहीं समझेंगे। बस अपना काम करते रहो, तुम्हारा रिज़ल्ट खुद बोलेगा।",
+    "keywords": ["focused work desk", "silhouette sunset"],
+    "caption": "Kaam karo, result khud bolega."
+  },
+  {
+    "id": 13,
+    "text": "परफेक्ट समय का इंतज़ार मत करो, वो कभी नहीं आता। जो आज है, जितना है, उसी से शुरू करो। शुरुआत कभी परफेक्ट नहीं होती, लेकिन शुरुआत ज़रूरी होती है।",
+    "keywords": ["starting line race", "clock ticking"],
+    "caption": "Perfect time ka intezaar mat karo. Aaj shuru karo."
+  },
+  {
+    "id": 14,
+    "text": "जो लोग आज तुम पर हँस रहे हैं, वही कल तुम्हारी कहानी सुनाएंगे। हर बड़ा इंसान कभी ना कभी मज़ाक का पात्र बना है। उनकी हँसी को अपना ईंधन बना लो।",
+    "keywords": ["fire flames", "stadium lights"],
+    "caption": "Aaj hasenge, kal tumhari kahani sunayenge."
+  },
+  {
+    "id": 15,
+    "text": "पैसा, नाम और इज़्ज़त, सब कमाया जा सकता है। लेकिन गया हुआ समय कभी वापस नहीं आता। इसलिए अपने समय की कदर करो। जिस चीज़ से तुम्हारा भविष्य बेहतर नहीं होता, उसे ना कहना सीखो।",
+    "keywords": ["hourglass sand", "clock time lapse"],
+    "caption": "Samay sabse keemti hai. Uski kadar karo."
+  },
+  {
+    "id": 16,
+    "text": "सपने वो नहीं जो नींद में आते हैं, सपने वो हैं जो तुम्हें सोने नहीं देते। अगर तुम्हारा सपना तुम्हें रात को जगाकर नहीं रखता, तो शायद वो अभी काफी बड़ा नहीं है।",
+    "keywords": ["night city lights", "stars night sky"],
+    "caption": "Sapne jo sone na dein."
+  },
+  {
+    "id": 17,
+    "text": "शिकायत करने से कुछ नहीं बदलता। या तो हालात बदलो, या अपना नज़रिया बदलो। जो लोग हर बात में बहाना ढूंढते हैं, उन्हें कभी रास्ता नहीं मिलता। बहाने छोड़ो, रास्ता ढूंढो।",
+    "keywords": ["crossroads road", "man thinking window"],
+    "caption": "Bahane chhodo, raasta dhoondho."
+  },
+  {
+    "id": 18,
+    "text": "चुपचाप मेहनत करो। अपने प्लान सबको मत बताओ। जब तक काम पूरा ना हो, शोर मत करो। फिर अपनी कामयाबी को शोर मचाने दो।",
+    "keywords": ["working late night", "boxer training shadow"],
+    "caption": "Chupchaap mehnat. Kamyabi shor machayegi."
+  },
+  {
+    "id": 19,
+    "text": "तुम्हारा शरीर तुम्हारा पहला घर है। अगर सेहत नहीं, तो पैसा और कामयाबी किसी काम के नहीं। रोज़ थोड़ा चलो, अच्छा खाओ, पूरी नींद लो। खुद का ख्याल रखना भी मेहनत का हिस्सा है।",
+    "keywords": ["morning jog park", "healthy breakfast"],
+    "caption": "Sehat pehle. Baaki sab baad mein."
+  },
+  {
+    "id": 20,
+    "text": "अगर तुम्हें लगता है कि तुम्हारे पास कुछ नहीं है, तो याद रखो, तुम्हारे पास आज का दिन है। चौबीस घंटे सबको बराबर मिलते हैं। फर्क सिर्फ इतना है कि कौन उन्हें कैसे इस्तेमाल करता है।",
+    "keywords": ["sunrise ocean", "busy street time lapse"],
+    "caption": "24 ghante sabke paas. Faraq istemaal ka hai."
+  },
+  {
+    "id": 21,
+    "text": "हार तब नहीं होती जब तुम गिरते हो, हार तब होती है जब तुम उठने से मना कर देते हो। ज़िंदगी तुम्हें बार बार गिराएगी, लेकिन हर बार उठना तुम्हारे हाथ में है।",
+    "keywords": ["athlete getting up", "rain on window"],
+    "caption": "Girna haar nahi. Na uthna haar hai."
+  },
+  {
+    "id": 22,
+    "text": "जो काम तुम आज टाल रहे हो, वही कल तुम्हारा सबसे बड़ा बोझ बनेगा। सबसे मुश्किल काम सबसे पहले करो। उसके बाद पूरा दिन हल्का लगेगा।",
+    "keywords": ["to do list", "person working focused"],
+    "caption": "Sabse mushkil kaam sabse pehle."
+  },
+  {
+    "id": 23,
+    "text": "अपने माता पिता की आँखों में खुशी देखना, दुनिया की सबसे बड़ी कामयाबी है। जब भी हार मानने का मन करे, उनके चेहरे को याद करना। उनके लिए, और अपने लिए, लड़ते रहो।",
+    "keywords": ["old couple walking", "family sunset"],
+    "caption": "Unke chehre ki khushi ke liye. ❤️"
+  },
+  {
+    "id": 24,
+    "text": "कम्फर्ट ज़ोन खूबसूरत जगह है, लेकिन वहाँ कुछ नहीं उगता। जो चीज़ तुम्हें डराती है, अक्सर वही तुम्हें आगे ले जाती है। आज एक काम ऐसा करो जिससे तुम्हें थोड़ा डर लगे।",
+    "keywords": ["cliff edge view", "skydiving"],
+    "caption": "Aaj ek kaam karo jo thoda darata ho."
+  },
+  {
+    "id": 25,
+    "text": "लोग तुम्हारा रिज़ल्ट देखते हैं, तुम्हारा संघर्ष नहीं। उन्हें रातों की मेहनत, छोड़ी हुई पार्टियाँ और अकेलापन नहीं दिखता। कोई बात नहीं। तुम्हें पता है तुमने क्या किया है। वही काफी है।",
+    "keywords": ["studying night lamp", "empty road night"],
+    "caption": "Sangharsh dikhta nahi, par tumhe pata hai."
+  },
+  {
+    "id": 26,
+    "text": "ज़्यादा सोचना, कुछ ना करने का सबसे खूबसूरत बहाना है। प्लान बनाना ज़रूरी है, लेकिन एक्शन लेना उससे भी ज़रूरी है। सोचो कम, करो ज़्यादा।",
+    "keywords": ["man thinking", "person typing fast"],
+    "caption": "Socho kam, karo zyada."
+  },
+  {
+    "id": 27,
+    "text": "हर दिन अच्छा नहीं होगा, लेकिन हर दिन में कुछ अच्छा ज़रूर होगा। बुरे दिन भी गुज़र जाते हैं। बस अपना धैर्य मत खोना, तुम्हारा समय भी आएगा।",
+    "keywords": ["clouds sunlight", "calm lake"],
+    "caption": "Bura waqt bhi guzar jayega. Tumhara time aayega."
+  },
+  {
+    "id": 28,
+    "text": "अगर तुम वही करते रहोगे जो हमेशा करते आए हो, तो तुम्हें वही मिलेगा जो हमेशा मिलता आया है। नतीजे बदलने हैं, तो तरीके बदलो। आज कुछ नया आज़माओ।",
+    "keywords": ["changing direction road", "new beginning sunrise"],
+    "caption": "Nateeje badalne hain? Tareeke badlo."
+  },
+  {
+    "id": 29,
+    "text": "खुद पर भरोसा रखो। जब कोई तुम पर विश्वास ना करे, तब भी। दुनिया की हर बड़ी कहानी किसी एक इंसान के भरोसे से शुरू हुई थी। तुम्हारी कहानी भी तुमसे शुरू होगी।",
+    "keywords": ["confident man walking", "mountain peak"],
+    "caption": "Tumhari kahani tumse shuru hogi."
+  },
+  {
+    "id": 30,
+    "text": "एक साल बाद तुम चाहोगे कि काश तुमने आज शुरू किया होता। तो वो आज ही है। आज ही पहला कदम उठाओ। भविष्य का तुम, आज वाले तुम्हें धन्यवाद कहेगा।",
+    "keywords": ["calendar pages", "footsteps sand"],
+    "caption": "Future wala tum, aaj wale tum ko thank you bolega."
+  }
+]
