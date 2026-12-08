@@ -176,7 +176,7 @@ def caption_chunks(text, words, total):
     for i, c in enumerate(chunks):
         start = c[0]["start"]
         end = chunks[i + 1][0]["start"] if i + 1 < len(chunks) else total
-        out.append((start, end, " ".join(x["w"] for x in c).strip("।,")))
+        out.append((start, end, [(x["w"].strip("।,"), x["start"], x["end"]) for x in c]))
     return out
 
 
@@ -187,7 +187,16 @@ def ass_time(t):
     return f"{int(h)}:{int(m):02d}:{s:05.2f}"
 
 
-def write_ass(chunks, path, handle=None):
+def hook_line(text):
+    for sep in ("?", "।", ",", "."):
+        i = text.find(sep)
+        if 0 < i < 60:
+            return text[: i + (1 if sep == "?" else 0)].strip()
+    words = text.split()
+    return " ".join(words[:5])
+
+
+def write_ass(chunks, path, handle=None, hook=None):
     accent = env("ACCENT_COLOR", "&H0033D4FF")  # ASS colour is &HAABBGGRR -> warm yellow
     lines = [
         "[Script Info]", "ScriptType: v4.00+", f"PlayResX: {W}", f"PlayResY: {H}", "WrapStyle: 0", "",
@@ -195,21 +204,72 @@ def write_ass(chunks, path, handle=None):
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, "
         "Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, "
         "Alignment, MarginL, MarginR, MarginV, Encoding",
-        f"Style: Cap,{FONT_NAME},132,&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,7,3,5,80,80,0,1",
-        f"Style: Hi,{FONT_NAME},132,{accent},&H00FFFFFF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,7,3,5,80,80,0,1",
+        # karaoke: words turn from white (secondary) to accent (primary) as they are spoken
+        f"Style: Cap,{FONT_NAME},120,{accent},&H00FFFFFF,&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,8,4,5,70,70,0,1",
+        f"Style: Hook,{FONT_NAME},90,&H00FFFFFF,&H00FFFFFF,&H101F1FD9,&H00000000,0,0,0,0,100,100,0,0,3,22,0,8,90,90,300,1",
         f"Style: Handle,{FONT_NAME},44,&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,3,0,2,40,40,170,1",
         "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
     ]
-    pop = r"{\fscx82\fscy82\t(0,90,\fscx100\fscy100)}"
-    for i, (s, e, txt) in enumerate(chunks):
-        style = "Hi" if i % 4 == 0 else "Cap"
-        lines.append(f"Dialogue: 0,{ass_time(s)},{ass_time(e)},{style},,0,0,0,,{pop}{txt}")
+    pop = r"{\fscx80\fscy80\t(0,100,\fscx100\fscy100)}"
+    for s, e, words in chunks:
+        parts, cursor = [], s
+        for w, ws, we in words:
+            lead = max(0, round((ws - cursor) * 100))
+            dur = max(5, round((we - ws) * 100))
+            if lead:
+                parts.append(r"{\k%d}" % lead)
+            parts.append(r"{\kf%d}%s " % (dur, w))
+            cursor = ws + dur / 100
+        lines.append(f"Dialogue: 0,{ass_time(s)},{ass_time(e)},Cap,,0,0,0,,{pop}{''.join(parts).strip()}")
+    if hook:
+        lines.append(f"Dialogue: 1,{ass_time(0)},{ass_time(3.2)},Hook,,0,0,0,,"
+                     r"{\fad(150,250)\fscx90\fscy90\t(0,180,\fscx100\fscy100)}" + hook)
     if handle:
         lines.append(f"Dialogue: 0,{ass_time(0)},{ass_time(chunks[-1][1] + 5)},Handle,,0,0,0,,{handle}")
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 # ---------------------------------------------------------------- background video
+
+def _download(url, dest):
+    with requests.get(url, stream=True, timeout=120) as d:
+        d.raise_for_status()
+        with open(dest, "wb") as f:
+            shutil.copyfileobj(d.raw, f)
+
+
+def pixabay_clips(keywords, need):
+    key = env("PIXABAY_API_KEY")
+    if not key:
+        return []
+    files, seen = [], set()
+    for q in keywords + ["motivation", "sunrise mountain", "city night"]:
+        try:
+            r = requests.get("https://pixabay.com/api/videos/",
+                             params={"key": key, "q": q, "per_page": 20, "safesearch": "true"}, timeout=30)
+            r.raise_for_status()
+        except Exception as e:
+            log("pixabay search failed:", e)
+            continue
+        hits = [h for h in r.json().get("hits", []) if h["id"] not in seen and h.get("duration", 0) >= 5]
+        random.shuffle(hits)
+        for h in hits[:2]:
+            v = h.get("videos", {})
+            pick = next((v[k] for k in ("large", "medium") if v.get(k, {}).get("url") and v[k].get("height", 0) >= 720), None)
+            if not pick:
+                continue
+            seen.add(h["id"])
+            dest = OUT / f"bg_{len(files)}.mp4"
+            try:
+                _download(pick["url"], dest)
+            except Exception as e:
+                log("download failed:", e)
+                continue
+            files.append(dest)
+            if len(files) >= need:
+                return files
+    return files
+
 
 def pexels_clips(keywords, need):
     key = env("PEXELS_API_KEY")
@@ -248,7 +308,10 @@ def pexels_clips(keywords, need):
 def build_video(script, voice, ass_path, no_bg=False):
     total = duration_of(voice) + 0.8
     n = max(2, min(4, int(total // 7)))
-    clips = [] if no_bg else pexels_clips(script.get("keywords", []), n)
+    kw = script.get("keywords", [])
+    clips = [] if no_bg else (pixabay_clips(kw, n) or pexels_clips(kw, n))
+    if not no_bg:
+        log(f"background clips: {len(clips)}")
     final = OUT / "reel.mp4"
 
     inputs, filters = [], []
@@ -256,8 +319,10 @@ def build_video(script, voice, ass_path, no_bg=False):
         seg = total / len(clips)
         for i, c in enumerate(clips):
             inputs += ["-stream_loop", "-1", "-t", f"{seg:.3f}", "-i", str(c)]
-            filters.append(f"[{i}:v]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
-                           f"setsar=1,fps={FPS},format=yuv420p[v{i}]")
+            zoom = 1.12
+            filters.append(f"[{i}:v]scale={int(W*zoom)}:{int(H*zoom)}:force_original_aspect_ratio=increase,"
+                           f"crop={W}:{H}:x='(in_w-{W})/2+(in_w-{W})/2*sin(t/{seg:.2f}*1.2)*{1 if i % 2 else -1}':"
+                           f"y='(in_h-{H})/2',setsar=1,fps={FPS},format=yuv420p[v{i}]")
         filters.append("".join(f"[v{i}]" for i in range(len(clips))) + f"concat=n={len(clips)}:v=1:a=0[bg]")
         vin = len(clips)
     else:  # text + animated gradient background
@@ -281,9 +346,11 @@ def build_video(script, voice, ass_path, no_bg=False):
 
     sub = str(ass_path).replace(":", r"\:")
     fonts = str(FONTS).replace(":", r"\:")
-    look = "eq=brightness=-0.12:saturation=0.9,vignette=PI/5," if clips else ""
-    filters.append(f"[bg]{look}"
-                   f"ass={sub}:fontsdir={fonts}:shaping=complex[v]")
+    look = "eq=brightness=-0.16:saturation=1.1:contrast=1.05,vignette=PI/4," if clips else ""
+    inputs += ["-f", "lavfi", "-t", f"{total:.3f}", "-i", f"color=c=0xFFD433:s={W}x14:r={FPS}"]
+    bar = len([x for x in inputs if x == "-i"]) - 1
+    filters.append(f"[bg]{look}ass={sub}:fontsdir={fonts}:shaping=complex[txt]")
+    filters.append(f"[txt][{bar}:v]overlay=x='-W+W*t/{total:.3f}':y=H-14:eval=frame:shortest=1[v]")
 
     sh(["ffmpeg", "-y", "-loglevel", "error", *inputs, "-filter_complex", ";".join(filters),
         "-map", "[v]", "-map", "[a]", "-t", f"{total:.3f}",
@@ -301,7 +368,7 @@ def make_reel(script, no_tts=False, no_bg=False):
     total = duration_of(voice)
     chunks = caption_chunks(script["text"], words, total)
     ass = OUT / "captions.ass"
-    write_ass(chunks, ass, env("HANDLE"))
+    write_ass(chunks, ass, env("HANDLE"), hook_line(script["text"]))
     video = build_video(script, voice, ass, no_bg)
     tags = env("HASHTAGS", "#motivation #hindimotivation #motivationalquotes #success #mindset")
     caption = f"{script.get('caption', '')}\n\n{tags}".strip()
