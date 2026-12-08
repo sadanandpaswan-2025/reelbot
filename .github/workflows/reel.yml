@@ -33,7 +33,9 @@ jobs:
           IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          IG_LOGIN: ${{ vars.IG_LOGIN }}
+          IG_LOGIN: ${{ vars.IG_LOGIN || 'facebook' }}
+          FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
+          FB_PAGE_TOKEN: ${{ secrets.FB_PAGE_TOKEN }}
           HANDLE: ${{ vars.HANDLE }}
           HASHTAGS: ${{ vars.HASHTAGS }}
           VOICE: ${{ vars.VOICE }}
