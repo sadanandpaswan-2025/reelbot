@@ -271,6 +271,42 @@ def pixabay_clips(keywords, need):
     return files
 
 
+def openverse_images(keywords, need):
+    """Free CC0 / public-domain photos, no API key needed."""
+    files, seen = [], set()
+    headers = {"User-Agent": "ReelBot/1.0 (personal motivation reels)"}
+    for q in keywords + ["sunrise mountain", "road journey", "city lights"]:
+        try:
+            r = requests.get("https://api.openverse.org/v1/images/",
+                             params={"q": q, "license": "cc0,pdm", "aspect_ratio": "tall",
+                                     "page_size": 20, "mature": "false"},
+                             headers=headers, timeout=30)
+            r.raise_for_status()
+        except Exception as e:
+            log("openverse search failed:", e)
+            continue
+        hits = [h for h in r.json().get("results", [])
+                if h.get("url") and h["url"] not in seen and (h.get("height") or 0) >= 1000]
+        random.shuffle(hits)
+        for h in hits[:2]:
+            seen.add(h["url"])
+            dest = OUT / f"bg_{len(files)}.jpg"
+            try:
+                with requests.get(h["url"], stream=True, timeout=60, headers=headers) as d:
+                    d.raise_for_status()
+                    with open(dest, "wb") as f:
+                        shutil.copyfileobj(d.raw, f)
+                subprocess.run(["ffprobe", "-v", "error", str(dest)], check=True, capture_output=True)
+            except Exception as e:
+                log("image download failed:", e)
+                dest.unlink(missing_ok=True)
+                continue
+            files.append(dest)
+            if len(files) >= need:
+                return files
+    return files
+
+
 def pexels_clips(keywords, need):
     key = env("PEXELS_API_KEY")
     if not key:
@@ -309,7 +345,7 @@ def build_video(script, voice, ass_path, no_bg=False):
     total = duration_of(voice) + 0.8
     n = max(2, min(4, int(total // 7)))
     kw = script.get("keywords", [])
-    clips = [] if no_bg else (pixabay_clips(kw, n) or pexels_clips(kw, n))
+    clips = [] if no_bg else (pixabay_clips(kw, n) or pexels_clips(kw, n) or openverse_images(kw, n + 1))
     if not no_bg:
         log(f"background clips: {len(clips)}")
     final = OUT / "reel.mp4"
@@ -318,6 +354,13 @@ def build_video(script, voice, ass_path, no_bg=False):
     if clips:
         seg = total / len(clips)
         for i, c in enumerate(clips):
+            if c.suffix == ".jpg":  # still photo: slow pan across it
+                inputs += ["-loop", "1", "-framerate", str(FPS), "-t", f"{seg:.3f}", "-i", str(c)]
+                d = 1 if i % 2 else -1
+                filters.append(f"[{i}:v]scale={int(W*1.3)}:{int(H*1.3)}:force_original_aspect_ratio=increase,"
+                               f"crop={W}:{H}:x='(in_w-{W})*({0 if d > 0 else 1}+{d}*t/{seg:.3f})':"
+                               f"y='(in_h-{H})*(0.5-0.25*{d}*t/{seg:.3f})',setsar=1,fps={FPS},format=yuv420p[v{i}]")
+                continue
             inputs += ["-stream_loop", "-1", "-t", f"{seg:.3f}", "-i", str(c)]
             zoom = 1.12
             filters.append(f"[{i}:v]scale={int(W*zoom)}:{int(H*zoom)}:force_original_aspect_ratio=increase,"
@@ -361,7 +404,7 @@ def build_video(script, voice, ass_path, no_bg=False):
 
 def make_reel(script, no_tts=False, no_bg=False):
     OUT.mkdir(exist_ok=True)
-    for old in OUT.glob("bg_*.mp4"):
+    for old in list(OUT.glob("bg_*.mp4")) + list(OUT.glob("bg_*.jpg")):
         old.unlink()
     log(f"script #{script['id']}")
     voice, words = make_voice(script["text"], no_tts)
