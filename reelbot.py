@@ -22,6 +22,8 @@ from pathlib import Path
 
 import requests
 
+import fx
+
 ROOT = Path(__file__).resolve().parent
 OUT = ROOT / "out"
 FONTS = ROOT / "fonts" if (ROOT / "fonts").is_dir() else ROOT
@@ -30,6 +32,7 @@ SCRIPTS = ROOT / "scripts.json"
 STATE = ROOT / "posted.json"
 
 W, H, FPS = 1080, 1920, 30
+END_CARD = 2.6  # seconds of "Follow" card after the voice ends
 FONT_NAME = "Noto Sans Devanagari ExtraBold"
 
 
@@ -107,7 +110,9 @@ def pick_script(script_id=None):
         log("generated new script", new["id"])
         return new
     log("All scripts posted; starting again from the top (add more to scripts.json).")
-    save_state({"posted": []})
+    st = load_state()
+    st["posted"] = []
+    save_state(st)
     return scripts[0]
 
 
@@ -207,6 +212,7 @@ def write_ass(chunks, path, handle=None, hook=None):
         # karaoke: words turn from white (secondary) to accent (primary) as they are spoken
         f"Style: Cap,{FONT_NAME},120,{accent},&H00FFFFFF,&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,8,4,5,70,70,0,1",
         f"Style: Hook,{FONT_NAME},90,&H00FFFFFF,&H00FFFFFF,&H101F1FD9,&H00000000,0,0,0,0,100,100,0,0,3,22,0,8,90,90,300,1",
+        f"Style: End,{FONT_NAME},96,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,7,3,5,70,70,0,1",
         f"Style: Handle,{FONT_NAME},44,&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,3,0,2,40,40,170,1",
         "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
     ]
@@ -225,7 +231,11 @@ def write_ass(chunks, path, handle=None, hook=None):
         lines.append(f"Dialogue: 1,{ass_time(0)},{ass_time(3.2)},Hook,,0,0,0,,"
                      r"{\fad(150,250)\fscx90\fscy90\t(0,180,\fscx100\fscy100)}" + hook)
     if handle:
-        lines.append(f"Dialogue: 0,{ass_time(0)},{ass_time(chunks[-1][1] + 5)},Handle,,0,0,0,,{handle}")
+        lines.append(f"Dialogue: 0,{ass_time(0)},{ass_time(chunks[-1][1])},Handle,,0,0,0,,{handle}")
+        end = chunks[-1][1]
+        lines.append(f"Dialogue: 2,{ass_time(end)},{ass_time(end + END_CARD)},End,,0,0,0,,"
+                     r"{\fad(200,0)\fscx85\fscy85\t(0,220,\fscx100\fscy100)}"
+                     r"Follow करें\N{\c&H0033D4FF&}" + handle + r"{\c&H00FFFFFF&}\N{\fs60}रोज़ की motivation के लिए")
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
@@ -342,7 +352,7 @@ def pexels_clips(keywords, need):
 
 
 def build_video(script, voice, ass_path, no_bg=False):
-    total = duration_of(voice) + 0.8
+    total = duration_of(voice) + END_CARD
     n = max(2, min(4, int(total // 7)))
     kw = script.get("keywords", [])
     clips = [] if no_bg else (pixabay_clips(kw, n) or pexels_clips(kw, n) or openverse_images(kw, n + 1))
@@ -369,8 +379,8 @@ def build_video(script, voice, ass_path, no_bg=False):
         filters.append("".join(f"[v{i}]" for i in range(len(clips))) + f"concat=n={len(clips)}:v=1:a=0[bg]")
         vin = len(clips)
     else:  # text + animated gradient background
-        c1, c2 = random.choice([("0x1d2b64", "0x5b2a86"), ("0x8e2de2", "0x2b1055"),
-                                ("0x0f3443", "0x1d7a6b"), ("0x7a1f3d", "0x2c1a5a"), ("0x23395d", "0x0f6c8c")])
+        c1, c2 = random.choice([("0x0b1a2e", "0x3a1c12"), ("0x050a14", "0x1e3a4a"),
+                                ("0x120818", "0x3a2410"), ("0x07161a", "0x2a1a3a")])
         inputs += ["-f", "lavfi", "-t", f"{total:.3f}", "-i",
                    f"gradients=s={W}x{H}:r={FPS}:c0={c1}:c1={c2}:speed=0.008:type=linear"]
         filters.append("[0:v]format=yuv420p[bg]")
@@ -379,20 +389,38 @@ def build_video(script, voice, ass_path, no_bg=False):
     inputs += ["-i", str(voice)]
     vi = vin
     music = sorted(MUSIC.glob("*.mp3")) if MUSIC.exists() else []
-    if music:
-        inputs += ["-stream_loop", "-1", "-i", str(random.choice(music))]
-        filters.append(f"[{vi + 1}:a]volume={env('MUSIC_VOLUME', '0.12')},atrim=0:{total:.3f}[m];"
-                       f"[{vi}:a]apad=whole_dur={total:.3f}[vo];[vo][m]amix=inputs=2:duration=first:normalize=0,"
-                       f"aresample=48000[a]")
+    if env("NO_MUSIC"):
+        music_file = None
+    elif music:
+        music_file = random.choice(music)
+    else:
+        music_file = fx.make_music(total, OUT / "music.wav", seed=script.get("id"))
+    if music_file:
+        inputs += ["-stream_loop", "-1", "-i", str(music_file)]
+        vol = env("MUSIC_VOLUME", "0.55")
+        # music ducks down while the voice speaks, and rises in the gaps and the end card
+        filters.append(f"[{vi}:a]apad=whole_dur={total:.3f},asplit=2[vo][key];"
+                       f"[{vi + 1}:a]atrim=0:{total:.3f},volume={vol}[m0];"
+                       f"[m0][key]sidechaincompress=threshold=0.02:ratio=8:attack=15:release=350[m];"
+                       f"[vo][m]amix=inputs=2:duration=first:normalize=0,aresample=48000[a]")
     else:
         filters.append(f"[{vi}:a]apad=whole_dur={total:.3f},aresample=48000[a]")
 
+    # floating lights + warm light-leak, screen-blended on top
+    fx.make_light_overlay(total, OUT / "fx.mp4", fps=FPS, seed=script.get("id"))
+    inputs += ["-i", str(OUT / "fx.mp4")]
+    fxi = len([x for x in inputs if x == "-i"]) - 1
+
     sub = str(ass_path).replace(":", r"\:")
     fonts = str(FONTS).replace(":", r"\:")
-    look = "eq=brightness=-0.16:saturation=1.1:contrast=1.05,vignette=PI/4," if clips else ""
+    look = "eq=brightness=-0.16:saturation=1.1:contrast=1.05," if clips else "eq=contrast=1.05,"
     inputs += ["-f", "lavfi", "-t", f"{total:.3f}", "-i", f"color=c=0xFFD433:s={W}x14:r={FPS}"]
     bar = len([x for x in inputs if x == "-i"]) - 1
-    filters.append(f"[bg]{look}ass={sub}:fontsdir={fonts}:shaping=complex[txt]")
+    filters.append(f"[{fxi}:v]scale={W}:{H},format=gbrp[lights]")
+    filters.append(f"[bg]{look}format=gbrp[base]")
+    filters.append(f"[base][lights]blend=all_mode=screen:shortest=1,format=yuv420p,"
+                   f"vignette=PI/4,noise=alls=7:allf=t,"
+                   f"ass={sub}:fontsdir={fonts}:shaping=complex[txt]")
     filters.append(f"[txt][{bar}:v]overlay=x='-W+W*t/{total:.3f}':y=H-14:eval=frame:shortest=1[v]")
 
     sh(["ffmpeg", "-y", "-loglevel", "error", *inputs, "-filter_complex", ";".join(filters),
@@ -404,17 +432,20 @@ def build_video(script, voice, ass_path, no_bg=False):
 
 def make_reel(script, no_tts=False, no_bg=False):
     OUT.mkdir(exist_ok=True)
-    for old in list(OUT.glob("bg_*.mp4")) + list(OUT.glob("bg_*.jpg")):
+    for old in list(OUT.glob("bg_*.mp4")) + list(OUT.glob("bg_*.jpg")) + list(OUT.glob("fx.mp4")):
         old.unlink()
     log(f"script #{script['id']}")
     voice, words = make_voice(script["text"], no_tts)
     total = duration_of(voice)
     chunks = caption_chunks(script["text"], words, total)
     ass = OUT / "captions.ass"
-    write_ass(chunks, ass, env("HANDLE"), hook_line(script["text"]))
+    write_ass(chunks, ass, env("HANDLE", "@sadda.sagar"), hook_line(script["text"]))
     video = build_video(script, voice, ass, no_bg)
     tags = env("HASHTAGS", "#motivation #hindimotivation #motivationalquotes #success #mindset")
-    caption = f"{script.get('caption', '')}\n\n{tags}".strip()
+    handle = env("HANDLE", "@sadda.sagar")
+    cta = ("\n\n💬 Agar ye baat dil ko chhu gayi to comment mein 'हाँ' likho"
+           + (f"\n🔔 Roz ki motivation ke liye follow karo {handle}" if handle else ""))
+    caption = f"{script.get('caption', '')}{cta}\n\n{tags}".strip()
     (OUT / "caption.txt").write_text(caption, encoding="utf-8")
     log(f"done: {video} ({duration_of(video):.1f}s)")
     return video, caption
@@ -580,6 +611,9 @@ def main():
         raise RuntimeError("Nothing was posted (see errors above)")
     state = load_state()
     state["posted"].append(script["id"])
+    import datetime
+    ist = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
+    state["last_date"] = datetime.datetime.now(ist).strftime("%Y-%m-%d")
     save_state(state)
     refresh_instagram_token()
 
