@@ -14,6 +14,7 @@ import asyncio
 import json
 import os
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -122,7 +123,7 @@ async def _tts(text, mp3_path):
     import edge_tts
     comm = edge_tts.Communicate(
         text, env("VOICE", "hi-IN-MadhurNeural"),
-        rate=env("VOICE_RATE", "+8%"), pitch=env("VOICE_PITCH", "-2Hz"), boundary="WordBoundary")
+        rate=env("VOICE_RATE", "+16%"), pitch=env("VOICE_PITCH", "-2Hz"), boundary="WordBoundary")
     words = []
     with open(mp3_path, "wb") as f:
         async for chunk in comm.stream():
@@ -172,7 +173,7 @@ def caption_chunks(text, words, total):
     for w in words:
         cur.append(w)
         ends_clause = w["w"][-1:] in "।,?!."
-        if len(cur) >= 3 or ends_clause or len(" ".join(x["w"] for x in cur)) > 16:
+        if len(cur) >= 2 or ends_clause or len(" ".join(x["w"] for x in cur)) > 12:
             chunks.append(cur)
             cur = []
     if cur:
@@ -210,13 +211,13 @@ def write_ass(chunks, path, handle=None, hook=None):
         "Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, "
         "Alignment, MarginL, MarginR, MarginV, Encoding",
         # karaoke: words turn from white (secondary) to accent (primary) as they are spoken
-        f"Style: Cap,{FONT_NAME},120,{accent},&H00FFFFFF,&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,8,4,5,70,70,0,1",
-        f"Style: Hook,{FONT_NAME},90,&H00FFFFFF,&H00FFFFFF,&H101F1FD9,&H00000000,0,0,0,0,100,100,0,0,3,22,0,8,90,90,300,1",
+        f"Style: Cap,{FONT_NAME},138,{accent},&H00FFFFFF,&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,8,4,5,70,70,0,1",
+        f"Style: Hook,{FONT_NAME},104,&H00FFFFFF,&H00FFFFFF,&H101F1FD9,&H00000000,0,0,0,0,100,100,0,0,3,22,0,8,90,90,300,1",
         f"Style: End,{FONT_NAME},96,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,7,3,5,70,70,0,1",
         f"Style: Handle,{FONT_NAME},44,&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,3,0,2,40,40,170,1",
         "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
     ]
-    pop = r"{\fscx80\fscy80\t(0,100,\fscx100\fscy100)}"
+    pop = r"{\fscx70\fscy70\t(0,90,\fscx108\fscy108)\t(90,150,\fscx100\fscy100)}"
     for s, e, words in chunks:
         parts, cursor = [], s
         for w, ws, we in words:
@@ -228,8 +229,9 @@ def write_ass(chunks, path, handle=None, hook=None):
             cursor = ws + dur / 100
         lines.append(f"Dialogue: 0,{ass_time(s)},{ass_time(e)},Cap,,0,0,0,,{pop}{''.join(parts).strip()}")
     if hook:
-        lines.append(f"Dialogue: 1,{ass_time(0)},{ass_time(3.2)},Hook,,0,0,0,,"
-                     r"{\fad(150,250)\fscx90\fscy90\t(0,180,\fscx100\fscy100)}" + hook)
+        lines.append(f"Dialogue: 1,{ass_time(0)},{ass_time(2.6)},Hook,,0,0,0,,"
+                     r"{\fad(0,200)\fscx150\fscy150\t(0,160,\fscx100\fscy100)\t(160,260,\fscx106\fscy106)"
+                     r"\t(260,360,\fscx100\fscy100)}" + hook)
     if handle:
         lines.append(f"Dialogue: 0,{ass_time(0)},{ass_time(chunks[-1][1])},Handle,,0,0,0,,{handle}")
         end = chunks[-1][1]
@@ -281,37 +283,89 @@ def pixabay_clips(keywords, need):
     return files
 
 
+CREDITS = []  # photo credits for the caption (needed for CC BY / BY-SA photos)
+UA = {"User-Agent": "ReelBot/1.0 (personal motivation reels; github.com/sadanandpaswan-2025/reelbot)"}
+
+
+def _save_image(url, dest):
+    try:
+        with requests.get(url, stream=True, timeout=60, headers=UA) as d:
+            d.raise_for_status()
+            with open(dest, "wb") as f:
+                shutil.copyfileobj(d.raw, f)
+        subprocess.run(["ffprobe", "-v", "error", str(dest)], check=True, capture_output=True)
+        return True
+    except Exception as e:
+        log("image download failed:", e)
+        dest.unlink(missing_ok=True)
+        return False
+
+
 def openverse_images(keywords, need):
-    """Free CC0 / public-domain photos, no API key needed."""
+    """Free openly-licensed photos via Openverse (no API key)."""
     files, seen = [], set()
-    headers = {"User-Agent": "ReelBot/1.0 (personal motivation reels)"}
-    for q in keywords + ["sunrise mountain", "road journey", "city lights"]:
+    for q in keywords + ["sunrise mountain", "running athlete", "city night", "road journey"]:
         try:
             r = requests.get("https://api.openverse.org/v1/images/",
-                             params={"q": q, "license": "cc0,pdm", "aspect_ratio": "tall",
-                                     "page_size": 20, "mature": "false"},
-                             headers=headers, timeout=30)
+                             params={"q": q, "license": "cc0,pdm,by,by-sa", "page_size": 20,
+                                     "mature": "false", "category": "photograph"},
+                             headers=UA, timeout=30)
             r.raise_for_status()
         except Exception as e:
             log("openverse search failed:", e)
             continue
         hits = [h for h in r.json().get("results", [])
-                if h.get("url") and h["url"] not in seen and (h.get("height") or 0) >= 1000]
+                if h.get("url") and h["url"] not in seen and (h.get("height") or 0) >= 900]
         random.shuffle(hits)
-        for h in hits[:2]:
+        for h in hits[:3]:
             seen.add(h["url"])
             dest = OUT / f"bg_{len(files)}.jpg"
-            try:
-                with requests.get(h["url"], stream=True, timeout=60, headers=headers) as d:
-                    d.raise_for_status()
-                    with open(dest, "wb") as f:
-                        shutil.copyfileobj(d.raw, f)
-                subprocess.run(["ffprobe", "-v", "error", str(dest)], check=True, capture_output=True)
-            except Exception as e:
-                log("image download failed:", e)
-                dest.unlink(missing_ok=True)
+            if not _save_image(h["url"], dest):
                 continue
+            if (h.get("license") or "") not in ("cc0", "pdm"):
+                CREDITS.append(f"{h.get('creator') or 'Unknown'} ({(h.get('license') or '').upper()})")
             files.append(dest)
+            if len(files) >= need:
+                return files
+    return files
+
+
+def commons_images(keywords, need):
+    """Photos from Wikimedia Commons (no API key). Credits go into the caption."""
+    files, seen = [], set()
+    for q in keywords + ["sunrise mountain", "marathon runner", "city skyline night"]:
+        try:
+            r = requests.get("https://commons.wikimedia.org/w/api.php", headers=UA, timeout=30, params={
+                "action": "query", "format": "json", "generator": "search",
+                "gsrsearch": f"filetype:bitmap {q}", "gsrnamespace": 6, "gsrlimit": 25,
+                "prop": "imageinfo", "iiprop": "url|size|extmetadata", "iiurlwidth": 1200})
+            r.raise_for_status()
+        except Exception as e:
+            log("commons search failed:", e)
+            continue
+        pages = list(r.json().get("query", {}).get("pages", {}).values())
+        random.shuffle(pages)
+        got = 0
+        for pg in pages:
+            if got >= 3:
+                break
+            info = (pg.get("imageinfo") or [{}])[0]
+            url = info.get("thumburl")
+            meta = info.get("extmetadata", {})
+            lic = (meta.get("LicenseShortName", {}).get("value") or "")
+            if not url or url in seen or (info.get("height") or 0) < 900:
+                continue
+            if not any(x in lic.upper() for x in ("CC0", "PUBLIC DOMAIN", "CC BY")) or "NC" in lic.upper():
+                continue
+            seen.add(url)
+            dest = OUT / f"bg_{len(files)}.jpg"
+            if not _save_image(url, dest):
+                continue
+            artist = re.sub(r"<[^>]+>", "", meta.get("Artist", {}).get("value") or "").strip()[:40]
+            if "CC BY" in lic.upper():
+                CREDITS.append(f"{artist or 'Wikimedia Commons'} ({lic}, Wikimedia Commons)")
+            files.append(dest)
+            got += 1
             if len(files) >= need:
                 return files
     return files
@@ -353,9 +407,15 @@ def pexels_clips(keywords, need):
 
 def build_video(script, voice, ass_path, no_bg=False):
     total = duration_of(voice) + END_CARD
-    n = max(2, min(4, int(total // 7)))
+    n = max(4, min(10, int(total // 2.4)))  # a new shot roughly every 2.4 s
     kw = script.get("keywords", [])
-    clips = [] if no_bg else (pixabay_clips(kw, n) or pexels_clips(kw, n) or openverse_images(kw, n + 1))
+    clips = []
+    if not no_bg:
+        clips = pixabay_clips(kw, max(3, n // 2)) or pexels_clips(kw, max(3, n // 2))
+        if not clips:
+            clips = openverse_images(kw, n)
+            if len(clips) < n:
+                clips += commons_images(kw, n - len(clips))
     if not no_bg:
         log(f"background clips: {len(clips)}")
     final = OUT / "reel.mp4"
@@ -364,18 +424,21 @@ def build_video(script, voice, ass_path, no_bg=False):
     if clips:
         seg = total / len(clips)
         for i, c in enumerate(clips):
-            if c.suffix == ".jpg":  # still photo: slow pan across it
+            flash = f"fade=t=in:st=0:d=0.18:color=white," if i else ""
+            if c.suffix == ".jpg":  # still photo: punchy zoom-in (zoom-out on alternate shots)
                 inputs += ["-loop", "1", "-framerate", str(FPS), "-t", f"{seg:.3f}", "-i", str(c)]
-                d = 1 if i % 2 else -1
-                filters.append(f"[{i}:v]scale={int(W*1.3)}:{int(H*1.3)}:force_original_aspect_ratio=increase,"
-                               f"crop={W}:{H}:x='(in_w-{W})*({0 if d > 0 else 1}+{d}*t/{seg:.3f})':"
-                               f"y='(in_h-{H})*(0.5-0.25*{d}*t/{seg:.3f})',setsar=1,fps={FPS},format=yuv420p[v{i}]")
+                frames = max(2, int(seg * FPS))
+                z = (f"1.0+0.22*on/{frames}" if i % 2 == 0 else f"1.22-0.22*on/{frames}")
+                filters.append(f"[{i}:v]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
+                               f"scale={int(W*1.5)}:{int(H*1.5)},"
+                               f"zoompan=z='{z}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames}:"
+                               f"s={W}x{H}:fps={FPS},setsar=1,{flash}format=yuv420p[v{i}]")
                 continue
             inputs += ["-stream_loop", "-1", "-t", f"{seg:.3f}", "-i", str(c)]
             zoom = 1.12
             filters.append(f"[{i}:v]scale={int(W*zoom)}:{int(H*zoom)}:force_original_aspect_ratio=increase,"
                            f"crop={W}:{H}:x='(in_w-{W})/2+(in_w-{W})/2*sin(t/{seg:.2f}*1.2)*{1 if i % 2 else -1}':"
-                           f"y='(in_h-{H})/2',setsar=1,fps={FPS},format=yuv420p[v{i}]")
+                           f"y='(in_h-{H})/2',setsar=1,fps={FPS},{flash}format=yuv420p[v{i}]")
         filters.append("".join(f"[v{i}]" for i in range(len(clips))) + f"concat=n={len(clips)}:v=1:a=0[bg]")
         vin = len(clips)
     else:  # text + animated gradient background
@@ -434,6 +497,7 @@ def make_reel(script, no_tts=False, no_bg=False):
     OUT.mkdir(exist_ok=True)
     for old in list(OUT.glob("bg_*.mp4")) + list(OUT.glob("bg_*.jpg")) + list(OUT.glob("fx.mp4")):
         old.unlink()
+    CREDITS.clear()
     log(f"script #{script['id']}")
     voice, words = make_voice(script["text"], no_tts)
     total = duration_of(voice)
@@ -445,7 +509,8 @@ def make_reel(script, no_tts=False, no_bg=False):
     handle = env("HANDLE", "@sadda.sagar")
     cta = ("\n\n💬 Agar ye baat dil ko chhu gayi to comment mein 'हाँ' likho"
            + (f"\n🔔 Roz ki motivation ke liye follow karo {handle}" if handle else ""))
-    caption = f"{script.get('caption', '')}{cta}\n\n{tags}".strip()
+    credit = ("\n\n📸 " + "; ".join(dict.fromkeys(CREDITS))[:600]) if CREDITS else ""
+    caption = f"{script.get('caption', '')}{cta}\n\n{tags}{credit}".strip()
     (OUT / "caption.txt").write_text(caption, encoding="utf-8")
     log(f"done: {video} ({duration_of(video):.1f}s)")
     return video, caption
