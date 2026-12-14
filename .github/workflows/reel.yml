@@ -2,8 +2,8 @@ name: Daily reel
 
 on:
   schedule:
-    - cron: "7 13 * * *"   # roz 6:37 PM IST (UTC time me likha hai)
-  workflow_dispatch:        # Actions tab se "Run workflow" dabakar turant chalao
+    - cron: "17 * * * *"   # har ghante check; din mein sirf ek baar post hota hai
+  workflow_dispatch:        # Actions tab se "Run workflow" = turant ek reel post
 
 permissions:
   contents: write
@@ -17,50 +17,51 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Is it time to post?
+        id: check
+        env:
+          FORCE: ${{ github.event_name == 'workflow_dispatch' }}
+          POST_HOUR_IST: ${{ vars.POST_HOUR_IST }}
+        run: python3 check.py
+
       - uses: actions/setup-python@v5
+        if: steps.check.outputs.go == 'yes'
         with:
           python-version: "3.12"
 
       - name: Install tools
+        if: steps.check.outputs.go == 'yes'
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
           pip install -r requirements.txt
 
       - name: Make and post reel
+        if: steps.check.outputs.go == 'yes'
         env:
           GH_TOKEN: ${{ github.token }}
           IG_USER_ID: ${{ secrets.IG_USER_ID }}
           IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+          FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
+          FB_PAGE_TOKEN: ${{ secrets.FB_PAGE_TOKEN }}
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           IG_LOGIN: ${{ vars.IG_LOGIN || 'facebook' }}
-          FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
-          FB_PAGE_TOKEN: ${{ secrets.FB_PAGE_TOKEN }}
-          HANDLE: ${{ vars.HANDLE }}
+          HANDLE: ${{ vars.HANDLE || '@sadda.sagar' }}
           HASHTAGS: ${{ vars.HASHTAGS }}
           VOICE: ${{ vars.VOICE }}
         run: python reelbot.py run
 
       - name: Save progress
+        if: steps.check.outputs.go == 'yes'
         run: |
           git config user.name "reelbot"
           git config user.email "reelbot@users.noreply.github.com"
           git add posted.json scripts.json
-          git diff --cached --quiet || git commit -m "Posted reel" && git push
-
-      - name: Keep Instagram token fresh
-        if: always()
-        env:
-          GH_TOKEN: ${{ secrets.GH_PAT }}
-        run: |
-          if [ -s out/.new_token ] && [ -n "$GH_TOKEN" ]; then
-            gh secret set IG_ACCESS_TOKEN < out/.new_token && echo "token updated"
-          fi
-          rm -f out/.new_token
+          git diff --cached --quiet || (git commit -m "Posted reel" && git pull --rebase -q && git push)
 
       - name: Keep reel as download
-        if: always()
+        if: steps.check.outputs.go == 'yes'
         uses: actions/upload-artifact@v4
         with:
           name: reel
